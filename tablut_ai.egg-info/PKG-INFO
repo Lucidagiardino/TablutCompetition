@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: tablut-ai
+Version: 0.1.0
+Summary: AlphaZero-style Tablut agent
+Requires-Python: >=3.12
+Requires-Dist: numpy
+Requires-Dist: torch
+Requires-Dist: torchrl
+Requires-Dist: pettingzoo
+Requires-Dist: gymnasium
+Requires-Dist: tensorboard
+Requires-Dist: tqdm
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"

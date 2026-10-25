@@ -1,0 +1,6 @@
+practice/
+.venv/
+__pycache__/
+checkpoints/
+runs/
+*.pt

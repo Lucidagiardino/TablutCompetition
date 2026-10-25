@@ -1,0 +1,10 @@
+numpy
+torch
+torchrl
+pettingzoo
+gymnasium
+tensorboard
+tqdm
+
+[dev]
+pytest

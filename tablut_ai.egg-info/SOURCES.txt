@@ -1,0 +1,17 @@
+pyproject.toml
+agents/alphazero_agent.py
+agents/mcts.py
+agents/random.py
+evaluation/tournament.py
+tablut/encoder.py
+tablut/engine.py
+tablut/env.py
+tablut/java_adapter.py
+tablut_ai.egg-info/PKG-INFO
+tablut_ai.egg-info/SOURCES.txt
+tablut_ai.egg-info/dependency_links.txt
+tablut_ai.egg-info/requires.txt
+tablut_ai.egg-info/top_level.txt
+training/replay_buffer.py
+training/self_play.py
+training/trainer.py
