@@ -113,13 +113,18 @@ public class FastApply {
     private static boolean isWhiteAnvil(Pawn[][] board, int r, int c) {
         if (!inBounds(r, c)) return false;
         Pawn p = board[r][c];
-        return p == Pawn.WHITE || p == Pawn.KING || p == Pawn.THRONE
-                || MoveGenerator.isCitadel(r, c);
+        if (p == Pawn.WHITE || p == Pawn.KING || p == Pawn.THRONE) return true;
+        if (!MoveGenerator.isCitadel(r, c)) return false;
+        // The 4 center citadel cells are excluded as anvils per engine rules
+        return !((r == 4 && c == 0) || (r == 4 && c == 8)
+              || (r == 0 && c == 4) || (r == 8 && c == 4));
     }
 
     private static boolean isBlackAnvil(Pawn[][] board, int r, int c) {
         if (!inBounds(r, c)) return false;
         Pawn p = board[r][c];
+        // King on throne counts as an anvil (engine treats e5 as a special anvil position)
+        if (r == 4 && c == 4 && p == Pawn.KING) return true;
         return p == Pawn.BLACK || p == Pawn.THRONE || MoveGenerator.isCitadel(r, c);
     }
 
