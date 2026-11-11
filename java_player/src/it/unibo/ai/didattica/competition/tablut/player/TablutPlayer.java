@@ -9,19 +9,21 @@ import it.unibo.ai.didattica.competition.tablut.domain.State.Turn;
 
 import java.io.IOException;
 import java.net.UnknownHostException;
+import java.util.List;
 
 public class TablutPlayer extends TablutClient {
 
-    private static final String PLAYER_NAME = "GalaxiBlack"; // shown in tournament bracket
+    private static final String PLAYER_NAME = "DeepBoard";
 
+    private final Game rules;
     private final AlphaBeta search;
 
     public TablutPlayer(String role, String name, int timeout, String serverIp)
             throws UnknownHostException, IOException {
         super(role, name, timeout, serverIp);
-        Game rules = new GameAshtonTablut(99, 0, "logs", "white", "black");
-        // Keep 5 seconds as safety buffer before server timeout
-        this.search = new AlphaBeta(rules, Math.max(1, timeout - 5));
+        // rules is kept only for the final per-move validation before write()
+        this.rules  = new GameAshtonTablut(99, 0, "logs", "white", "black");
+        this.search = new AlphaBeta(Math.max(1, timeout - 5));
     }
 
     @Override
@@ -54,7 +56,14 @@ public class TablutPlayer extends TablutClient {
                 Action action = search.bestMove(state, getPlayer());
 
                 if (action == null) {
-                    System.err.println("No legal moves found!");
+                    System.err.println("No legal moves found — no action to send!");
+                    System.exit(1);
+                }
+
+                // Validate before sending: an illegal move immediately disqualifies us
+                action = validateOrFallback(action, state);
+                if (action == null) {
+                    System.err.println("No valid move could be found!");
                     System.exit(1);
                 }
 
@@ -66,6 +75,31 @@ public class TablutPlayer extends TablutClient {
                     System.exit(1);
                 }
             }
+        }
+    }
+
+    /**
+     * Verifies the chosen action via the official rules engine.
+     * If it fails, scans all generated moves and returns the first one that is legal.
+     * Returns null only if no legal move exists at all.
+     */
+    private Action validateOrFallback(Action chosen, State state) {
+        if (isLegal(chosen, state)) return chosen;
+
+        System.err.println("WARNING: chosen move " + chosen.getFrom()
+                + " -> " + chosen.getTo() + " failed validation; using fallback");
+        for (Action candidate : MoveGenerator.generateMoves(state)) {
+            if (isLegal(candidate, state)) return candidate;
+        }
+        return null;
+    }
+
+    private boolean isLegal(Action action, State state) {
+        try {
+            rules.checkMove(state.clone(), action);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
