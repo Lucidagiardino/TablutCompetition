@@ -38,8 +38,9 @@ public class MCTS {
      */
     public SearchResult search(State root, long timeLimitMs, int maxSimulations) {
         MCTSNode rootNode = new MCTSNode(root, null, null, 1.0);
-        long deadline = System.currentTimeMillis() + timeLimitMs;
-        int  sims     = 0;
+        long deadline = timeLimitMs == Long.MAX_VALUE
+        ? Long.MAX_VALUE
+        : System.currentTimeMillis() + timeLimitMs;        int  sims     = 0;
 
         while (sims < maxSimulations && System.currentTimeMillis() < deadline) {
             MCTSNode leaf  = select(rootNode);
