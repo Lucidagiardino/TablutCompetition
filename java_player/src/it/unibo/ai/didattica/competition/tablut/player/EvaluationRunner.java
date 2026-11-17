@@ -39,7 +39,7 @@ public class EvaluationRunner {
     private static final PrintStream QUIET = new PrintStream(OutputStream.nullOutputStream());
 
     interface Agent extends AutoCloseable {
-        Action move(State state);
+        Action move(State state, RepetitionHistory history);
         default void close() {}
     }
 
@@ -115,14 +115,14 @@ public class EvaluationRunner {
     private static Agent createAgent(String name, Config c) {
         if ("alphabeta".equals(name)) {
             AlphaBeta search = new AlphaBeta(c.timeMs);
-            return state -> search.bestMove(state, state.getTurn());
+            return (state, history) -> search.bestMove(state, state.getTurn());
         }
         final NeuralNet net = "bootstrap".equals(name) ? null : new NeuralNet(name);
         final MCTS search = net == null ? new MCTS() : new MCTS(net);
         return new Agent() {
-            public Action move(State state) {
+            public Action move(State state, RepetitionHistory history) {
                 return search.search(state, c.timeMs == 0 ? Long.MAX_VALUE : c.timeMs,
-                        c.timeMs == 0 ? c.simulations : Integer.MAX_VALUE).bestAction;
+                        c.timeMs == 0 ? c.simulations : Integer.MAX_VALUE, history).bestAction;
             }
             public void close() { if (net != null) net.close(); }
         };
@@ -170,6 +170,7 @@ public class EvaluationRunner {
     static JsonObject playGame(Config c, Agent candidate, Agent opponent, Turn candidateColor,
                                        long seed, int gameNumber) {
         State state = SelfPlayRunner.createInitialState();
+        RepetitionHistory history = RepetitionHistory.EMPTY;
         Set<Handler> before = new HashSet<>(Arrays.asList(GAME_LOG.getHandlers()));
         GameAshtonTablut rules = new GameAshtonTablut(state, 0, -1,
                 c.outputDir.resolve("engine_logs").toString(), "white", "black");
@@ -181,6 +182,7 @@ public class EvaluationRunner {
             }
         }
         JsonArray opening = new JsonArray();
+        JsonArray moveHistory = new JsonArray();
         String reason = "move_limit";
         String illegalMove = null;
         String illegalError = null;
@@ -214,7 +216,7 @@ public class EvaluationRunner {
                     state = next;
                 } else {
                     Agent agent = mover == candidateColor ? candidate : opponent;
-                    action = quietMove(agent, state);
+                    action = quietMove(agent, state, history);
                     if (action == null) {
                         reason = "no_move_forfeit";
                         winner = opposite(mover);
@@ -230,6 +232,14 @@ public class EvaluationRunner {
                         break;
                     }
                 }
+                JsonObject recordedMove = new JsonObject();
+                recordedMove.addProperty("ply", plies + 1);
+                recordedMove.addProperty("side", mover.toString());
+                recordedMove.addProperty("from", action.getFrom());
+                recordedMove.addProperty("to", action.getTo());
+                recordedMove.addProperty("opening", plies < c.openingPlies);
+                moveHistory.add(recordedMove);
+                history = history.afterMove(state);
                 plies++;
             }
             if (state.getTurn() == Turn.WHITEWIN) { winner = Turn.WHITE; reason = "white_win"; }
@@ -258,6 +268,7 @@ public class EvaluationRunner {
         result.addProperty("repeated_moves_allowed", 0);
         result.addProperty("draw_cache_size", -1);
         result.add("opening", opening);
+        result.add("moves", moveHistory);
         result.addProperty("plies", plies);
         result.addProperty("outcome", outcome);
         result.addProperty("reason", reason);
@@ -279,11 +290,11 @@ public class EvaluationRunner {
         }
     }
 
-    private static Action quietMove(Agent agent, State state) {
+    private static Action quietMove(Agent agent, State state, RepetitionHistory history) {
         PrintStream original = System.out;
         try {
             System.setOut(QUIET);
-            return agent.move(state);
+            return agent.move(state, history);
         } finally {
             System.setOut(original);
         }

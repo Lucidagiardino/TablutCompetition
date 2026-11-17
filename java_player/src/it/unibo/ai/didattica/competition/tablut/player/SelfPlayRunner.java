@@ -111,6 +111,7 @@ public class SelfPlayRunner {
     private static int playGame(MCTS mcts, int simsPerMove,
                                 Gson gson, BufferedWriter writer, Random random) throws IOException {
         State state = createInitialState();
+        RepetitionHistory history = RepetitionHistory.EMPTY;
 
         // Accumulate (encodedState, policyTarget, turnAtStep) across the game
         List<float[]>  stateHistory  = new ArrayList<>();
@@ -123,7 +124,7 @@ public class SelfPlayRunner {
 
             float[] encoded = StateEncoder.encode(state);
 
-            MCTS.SearchResult result = mcts.searchForSelfPlay(state, simsPerMove, random);
+            MCTS.SearchResult result = mcts.searchForSelfPlay(state, simsPerMove, random, history);
             if (result.bestAction == null) break; // no legal moves
 
             stateHistory .add(encoded);
@@ -131,6 +132,8 @@ public class SelfPlayRunner {
             turnHistory  .add(t);
 
             state = FastApply.apply(state, selectAction(state, result, move, random));
+            history = history.afterMove(state);
+            if (history.isDraw()) state.setTurn(Turn.DRAW);
         }
 
         // Determine winner after the game ends

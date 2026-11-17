@@ -338,9 +338,20 @@ runner does not silently substitute another move.
 Results are written as timestamped JSONL files in `evaluation_results/` (or
 the directory supplied with `--output-dir`). Each game record includes
 players, color, seeds, opening, budget, result and reason, followed by a
-summary record. Engine log files are stored under that directory. Keep budgets,
+summary record. Each game's `moves` array records accepted moves in order,
+including ply, side, origin, destination and whether it was an opening move.
+Illegal attempted moves are recorded separately as forfeits, not as accepted
+moves. Older reports do not contain move histories. Engine log files are stored
+under that directory. Keep budgets,
 opening settings and baselines fixed between runs, and use many games before
 drawing conclusions about strength.
+
+MCTS (both bootstrap and model-guided) now accounts for repetition in the played
+game and its simulated lines. Like the default Ashton referee, it scores the
+first recurrence of the same board and side to move as a draw and clears the
+history on capture. Self-play uses the same rule when recording game outcomes.
+This does not change the alpha-beta baseline. Compare models under the same
+search version, and use fresh data if you want repetition-aware training targets.
 
 **Terminal 1 — start the server:**
 ```bash

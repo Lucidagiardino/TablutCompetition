@@ -44,6 +44,8 @@ public class TablutPlayer extends TablutClient {
             System.exit(1);
         }
 
+        RepetitionHistory history = RepetitionHistory.EMPTY;
+        boolean initialState = true;
         while (true) {
             try {
                 read();
@@ -60,10 +62,14 @@ public class TablutPlayer extends TablutClient {
                 System.exit(0);
             }
 
+            // Both sides receive the initial board, then every accepted position.
+            if (neuralSearch != null && !initialState) history = history.afterMove(state);
+            initialState = false;
+
             if (t == getPlayer()) {
                 System.out.println("My turn (" + t + "), searching...");
                 Action action = neuralSearch == null ? search.bestMove(state, getPlayer())
-                        : neuralSearch.search(state, neuralTimeMs, Integer.MAX_VALUE).bestAction;
+                        : neuralSearch.search(state, neuralTimeMs, Integer.MAX_VALUE, history).bestAction;
 
                 if (action == null) {
                     System.err.println("No legal moves found — no action to send!");

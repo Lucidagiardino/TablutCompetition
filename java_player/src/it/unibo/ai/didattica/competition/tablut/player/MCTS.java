@@ -36,25 +36,38 @@ public class MCTS {
      * Run MCTS from {@code root} until either {@code timeLimitMs} elapses OR
      * {@code maxSimulations} complete, whichever comes first.
      *
-     * For AlphaZeroPlayer (time-based): pass Integer.MAX_VALUE for maxSimulations.
+     * For TablutPlayer (time-based): pass Integer.MAX_VALUE for maxSimulations.
      * For SelfPlayRunner (count-based): pass Long.MAX_VALUE for timeLimitMs.
      */
     public SearchResult search(State root, long timeLimitMs, int maxSimulations) {
-        return search(root, timeLimitMs, maxSimulations, null);
+        return search(root, timeLimitMs, maxSimulations, RepetitionHistory.EMPTY);
+    }
+
+    SearchResult search(State root, long timeLimitMs, int maxSimulations, RepetitionHistory history) {
+        return search(root, timeLimitMs, maxSimulations, null, history);
     }
 
     /** Count-based self-play search with fresh Dirichlet noise at the root only. */
     public SearchResult searchForSelfPlay(State root, int maxSimulations, Random random) {
+        return searchForSelfPlay(root, maxSimulations, random, RepetitionHistory.EMPTY);
+    }
+
+    SearchResult searchForSelfPlay(State root, int maxSimulations, Random random,
+                                   RepetitionHistory history) {
         if (maxSimulations < 2)
             throw new IllegalArgumentException("Self-play requires at least 2 simulations");
         if (random == null)
             throw new IllegalArgumentException("Self-play requires a random generator");
-        return search(root, Long.MAX_VALUE, maxSimulations, random);
+        return search(root, Long.MAX_VALUE, maxSimulations, random, history);
     }
 
     private SearchResult search(State root, long timeLimitMs, int maxSimulations,
-                                Random rootNoiseRandom) {
+                                Random rootNoiseRandom, RepetitionHistory history) {
+        Turn turn = root.getTurn();
+        if (turn != Turn.WHITE && turn != Turn.BLACK)
+            return new SearchResult(null, new float[StateEncoder.NUM_ACTIONS]);
         MCTSNode rootNode = new MCTSNode(root, null, null, 1.0);
+        rootNode.setRootHistory(history);
         long deadline = timeLimitMs == Long.MAX_VALUE
                 ? Long.MAX_VALUE : System.currentTimeMillis() + timeLimitMs;
         int sims = 0;
@@ -143,7 +156,8 @@ public class MCTS {
 
         // Terminal: player who would move next has lost
         if (t == Turn.WHITEWIN || t == Turn.BLACKWIN) return -1.0;
-        if (t == Turn.DRAW) return 0.0;
+        // The referee is authoritative at the root (e.g. a server with custom draw rules).
+        if (t == Turn.DRAW || (node.parent != null && node.isRepetitionDraw())) return 0.0;
 
         List<Action> moves = MoveGenerator.generateMoves(node.state);
         if (moves.isEmpty()) { node.expanded = true; return 0.0; }
