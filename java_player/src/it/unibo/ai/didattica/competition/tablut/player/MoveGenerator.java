@@ -38,9 +38,8 @@ public class MoveGenerator {
     }
 
     public static boolean isEscape(int row, int col) {
-        // Escape tiles: border cells that are NOT citadels and NOT corners
+        // The engine declares victory on any reachable border cell.
         if (row != 0 && row != 8 && col != 0 && col != 8) return false;
-        if ((row == 0 || row == 8) && (col == 0 || col == 8)) return false; // corners
         return !isCitadel(row, col);
     }
 
@@ -83,8 +82,8 @@ public class MoveGenerator {
                         boolean destIsCitadel = isCitadel(nr, nc);
                         if (destIsCitadel && !startInCitadel) break;
 
-                        // Can't land in a citadel even if we started in one (once you leave you can't re-enter)
-                        // The engine enforces this via exception; we still generate and let checkMove filter
+                        // The engine permits citadel-to-citadel moves only within five squares.
+                        if (destIsCitadel && dist > 5) continue;
 
                         try {
                             moves.add(new Action(from, state.getBox(nr, nc), turn));

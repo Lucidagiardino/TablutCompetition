@@ -1,4 +1,1 @@
-agents
-evaluation
-tablut
 training

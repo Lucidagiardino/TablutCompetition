@@ -11,7 +11,7 @@ class MCTSNode {
     final State state;
     final Action actionFromParent;
     final MCTSNode parent;
-    final double prior;  // P(s,a) — prior probability assigned at creation
+    double prior;  // P(s,a); root-child priors may receive self-play exploration noise
 
     final Map<Integer, MCTSNode> children = new HashMap<>();
     int    visitCount = 0;      // N

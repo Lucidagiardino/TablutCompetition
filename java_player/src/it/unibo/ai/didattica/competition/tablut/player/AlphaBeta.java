@@ -19,6 +19,12 @@ public class AlphaBeta {
         this.timeLimitMs = timeLimitSeconds * 1000L;
     }
 
+    /** Millisecond budget for evaluation against other search algorithms. */
+    public AlphaBeta(long timeLimitMs) {
+        if (timeLimitMs < 1) throw new IllegalArgumentException("Time budget must be positive");
+        this.timeLimitMs = timeLimitMs;
+    }
+
     /**
      * Returns the best action found within the time limit using iterative deepening.
      * Always returns a non-null action if any move exists.

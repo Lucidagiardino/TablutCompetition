@@ -6,10 +6,13 @@ import it.unibo.ai.didattica.competition.tablut.domain.State.Turn;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 public class MCTS {
 
     private static final double C_PUCT = 1.5;
+    private static final double ROOT_NOISE_ALPHA = 0.3;
+    private static final double ROOT_NOISE_FRACTION = 0.25;
 
     public static class SearchResult {
         public final Action  bestAction;
@@ -37,19 +40,69 @@ public class MCTS {
      * For SelfPlayRunner (count-based): pass Long.MAX_VALUE for timeLimitMs.
      */
     public SearchResult search(State root, long timeLimitMs, int maxSimulations) {
+        return search(root, timeLimitMs, maxSimulations, null);
+    }
+
+    /** Count-based self-play search with fresh Dirichlet noise at the root only. */
+    public SearchResult searchForSelfPlay(State root, int maxSimulations, Random random) {
+        if (maxSimulations < 2)
+            throw new IllegalArgumentException("Self-play requires at least 2 simulations");
+        if (random == null)
+            throw new IllegalArgumentException("Self-play requires a random generator");
+        return search(root, Long.MAX_VALUE, maxSimulations, random);
+    }
+
+    private SearchResult search(State root, long timeLimitMs, int maxSimulations,
+                                Random rootNoiseRandom) {
         MCTSNode rootNode = new MCTSNode(root, null, null, 1.0);
         long deadline = timeLimitMs == Long.MAX_VALUE
-        ? Long.MAX_VALUE
-        : System.currentTimeMillis() + timeLimitMs;        int  sims     = 0;
+                ? Long.MAX_VALUE : System.currentTimeMillis() + timeLimitMs;
+        int sims = 0;
 
         while (sims < maxSimulations && System.currentTimeMillis() < deadline) {
             MCTSNode leaf  = select(rootNode);
             double   value = expandAndEvaluate(leaf);
+            if (sims == 0 && rootNoiseRandom != null)
+                addRootNoise(rootNode, rootNoiseRandom);
             backup(leaf, value);
             sims++;
         }
 
         return buildResult(rootNode);
+    }
+
+    static void addRootNoise(MCTSNode root, Random random) {
+        if (root.children.isEmpty()) return;
+        double[] noise = new double[root.children.size()];
+        double sum = 0;
+        for (int i = 0; i < noise.length; i++) {
+            noise[i] = sampleGamma(ROOT_NOISE_ALPHA, random);
+            sum += noise[i];
+        }
+        int i = 0;
+        for (MCTSNode child : root.children.values()) {
+            child.prior = (1.0 - ROOT_NOISE_FRACTION) * child.prior
+                    + ROOT_NOISE_FRACTION * noise[i++] / sum;
+        }
+    }
+
+    /** Marsaglia-Tsang gamma sampler; normalized gamma draws give Dirichlet noise. */
+    private static double sampleGamma(double shape, Random random) {
+        if (shape < 1.0)
+            return sampleGamma(shape + 1.0, random)
+                    * Math.pow(1.0 - random.nextDouble(), 1.0 / shape);
+        double d = shape - 1.0 / 3.0;
+        double c = 1.0 / Math.sqrt(9.0 * d);
+        while (true) {
+            double x = random.nextGaussian();
+            double v = 1.0 + c * x;
+            if (v <= 0) continue;
+            v = v * v * v;
+            double u = random.nextDouble();
+            if (u < 1.0 - 0.0331 * x * x * x * x
+                    || Math.log(u) < 0.5 * x * x + d * (1.0 - v + Math.log(v)))
+                return d * v;
+        }
     }
 
     // ── Selection ─────────────────────────────────────────────────────────────
@@ -113,7 +166,8 @@ public class MCTS {
 
         // Heuristic value from the perspective of the current player
         int raw = Heuristic.evaluate(node.state, node.state.getTurn());
-        return Math.max(-1.0, Math.min(1.0, (double) raw / Heuristic.WIN_SCORE));
+        // Reserve +/-1 for terminal results, while retaining a useful positional signal.
+        return Math.tanh(raw / 500.0);
     }
 
     private double expandWithNN(MCTSNode node, List<Action> moves) {

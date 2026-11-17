@@ -50,7 +50,7 @@ The NN doesn't have separate "white mode" and "black mode". It always answers on
 | `java_player/src/.../player/MCTS.java` | Monte Carlo Tree Search — works in bootstrap mode (no NN) and NN-guided mode |
 | `java_player/src/.../player/MCTSNode.java` | MCTS tree node (visit count, total value, prior probability, children) |
 | `java_player/src/.../player/SelfPlayRunner.java` | Generates training data: plays N games, writes one JSONL record per board position |
-| `java_player/src/.../player/NeuralNet.java` | ONNX Runtime wrapper — loads `model.onnx`, runs inference from Java |
+| `java_player/src/.../player/NeuralNet.java` | Optional ONNX Runtime wrapper — loads `model.onnx`, runs inference from Java |
 | `neural_network/model.py` | PyTorch ResNet: policy head (2592 move logits) + value head (position score) |
 | `training/trainer.py` | Training loop: soft cross-entropy policy loss + MSE value loss, Adam, cosine LR |
 | `train.py` | CLI entry point — load data, train, export ONNX, sanity check |
@@ -87,6 +87,16 @@ Most slots are illegal for any given position; MCTS only uses legal ones.
 ## Training Guide
 
 **You do not need to write any code.** Everything is already implemented — follow the steps below.
+
+### Output locations
+
+Self-play saves bare output filenames under `self_play_data/`, and training
+saves bare model filenames under `model_checkpoints/`. Both add a UTC timestamp
+prefix (for example, `20261117T120000123Z_000000_self_play_data.jsonl`) so sorting by
+name puts runs in chronological order and previous files are not overwritten.
+If an output argument includes a directory, that directory is used instead.
+Each command prints its actual output path. Use that printed path as the input
+to the next command; filenames shown below are illustrative.
 
 ---
 
@@ -134,6 +144,42 @@ java -cp java_player/tablut-player.jar \
 
 **What it generates:** `self_play_data.jsonl` — one JSON line per board position from each game.
 
+Self-play mixes Dirichlet exploration noise into root priors (alpha 0.3,
+25% noise) on every turn. For the first 24 plies it samples moves proportional
+to MCTS visit counts; afterward it plays the most-visited move. Training policies
+remain the full normalized visit-count distributions. Normal `MCTS.search`
+does not add noise.
+
+An optional fourth argument sets the random seed for reproducible runs:
+
+```bash
+java -cp java_player/tablut-player.jar \
+  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
+  100 data_seed42.jsonl 200 42
+```
+
+Without a seed, a new seed is generated and printed. One random stream is shared
+across all games, so games within a run do not reset to the same opening.
+Some shared opening positions are normal; entire games should no longer repeat
+systematically. Use different seeds for separate data-generation runs.
+Each run creates a new timestamped output file. At least two simulations per
+move are required to produce a visit-count target.
+
+For model-guided self-play, install the Java ONNX Runtime JAR and pass the
+model as the fifth argument (the seed is required when specifying a model):
+
+```bash
+curl -L -o onnxruntime.jar https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.20.0/onnxruntime-1.20.0.jar
+java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
+  100 data_v2.jsonl 200 42 model_checkpoints/REPLACE_WITH_PRINTED_MODEL_PATH.onnx
+```
+
+Keep any ONNX external-data file (such as `model.onnx.data`) next to its model.
+The bootstrap mode does not require the ONNX Runtime JAR.
+
+Run the self-play regression tests with `bash java_player/test-self-play.sh`.
+
 Each line looks like:
 ```json
 {
@@ -163,7 +209,7 @@ pip install -e .
 
 ```bash
 python train.py \
-  --data    self_play_data.jsonl \
+  --data    self_play_data/REPLACE_WITH_PRINTED_DATA_PATH.jsonl \
   --output  model.onnx \
   --device  cuda \
   --epochs  50 \
@@ -191,11 +237,12 @@ This trains the network, exports `model.onnx`, and runs a quick sanity check on 
 
 `model.onnx` — the trained model, ready to load in the Java player.
 
-Pass it to the AlphaZero player at game time:
+Pass it to the competition player at game time (with the ONNX Runtime JAR
+from the self-play instructions on the classpath):
 ```bash
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.AlphaZeroPlayer \
-  WHITE 60 localhost model.onnx
+java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+  it.unibo.ai.didattica.competition.tablut.player.TablutPlayer \
+  WHITE 60 localhost model_checkpoints/REPLACE_WITH_PRINTED_MODEL_PATH.onnx
 ```
 
 ---
@@ -236,7 +283,8 @@ Round 2: NN MCTS v1   × 500 games    → data_v2.jsonl → model_v2.onnx  (much
 Round 3: NN MCTS v2   × 1000 games   → data_v3.jsonl → model_v3.onnx  (strong)
 ```
 
-Each round produces stronger games and a stronger model. This is the core AlphaZero loop.
+Each round can use the previous model through the fifth self-play argument.
+Improvement is not guaranteed; evaluate each model against previous versions.
 
 | Setting | 100 games, 200 sims | 1000 games, 800 sims |
 |---|---|---|
@@ -250,6 +298,49 @@ Each round produces stronger games and a stronger model. This is the core AlphaZ
 ## Testing against the competition engine right now
 
 The alpha-beta player (`TablutPlayer`) is fully functional and can play against the competition server today — no model needed.
+
+### Head-to-head evaluation
+
+`EvaluationRunner` uses a separate `GameAshtonTablut` referee for each game.
+It alternates the candidate's color and uses the same seeded random opening in
+each pair of games. Use an even game count for balanced colors. For example:
+
+```bash
+bash java_player/build.sh
+java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+  it.unibo.ai.didattica.competition.tablut.player.EvaluationRunner \
+  --candidate model_checkpoints/CANDIDATE.onnx \
+  --opponent model_checkpoints/PREVIOUS.onnx \
+  --games 100 --simulations 200 --seed 42
+```
+
+Replace the paths with actual model filenames. The opponent can also be
+`bootstrap` (heuristic MCTS) or `alphabeta`. For alpha-beta comparisons,
+specify a shared per-move time budget instead of a simulation budget:
+
+```bash
+java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+  it.unibo.ai.didattica.competition.tablut.player.EvaluationRunner \
+  --candidate model_checkpoints/CANDIDATE.onnx \
+  --opponent alphabeta --games 100 --time-ms 1000 --seed 42
+```
+
+Search budgets are approximate, not hard timeouts: a search iteration may
+finish after the time limit. MCTS search uses deterministic selection without
+self-play noise; the seed randomizes the shared opening, not the search.
+Defaults are 2 games, 200 simulations, seed 42, 4 opening plies, and a
+300-ply limit. Configure the latter with `--opening-plies` and `--max-plies`.
+The referee uses the server defaults of zero repeated moves allowed and an
+unlimited repetition cache. A move-limit game is recorded as `unfinished`,
+not a draw. Illegal moves and missing moves are recorded as forfeits; the
+runner does not silently substitute another move.
+
+Results are written as timestamped JSONL files in `evaluation_results/` (or
+the directory supplied with `--output-dir`). Each game record includes
+players, color, seeds, opening, budget, result and reason, followed by a
+summary record. Engine log files are stored under that directory. Keep budgets,
+opening settings and baselines fixed between runs, and use many games before
+drawing conclusions about strength.
 
 **Terminal 1 — start the server:**
 ```bash
@@ -285,7 +376,7 @@ Input: float[405]  →  reshape [5, 9, 9]  (5 board planes)
   │
   ├─ N × ResBlock(128): Conv → BN → ReLU → Conv → BN → skip + ReLU
   │
-  ├─ Policy head: Conv(128→2, 1×1) → BN → flatten → Linear(162→2592) → logits
+  ├─ Policy head: Conv(128→32, 1×1) → reorder → flatten → 2592 logits
   │
   └─ Value head:  Conv(128→1, 1×1) → BN → flatten → Linear(81→64) → Linear(64→1) → tanh
 ```

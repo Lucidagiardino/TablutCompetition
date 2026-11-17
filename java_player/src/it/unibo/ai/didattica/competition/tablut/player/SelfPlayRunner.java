@@ -9,18 +9,27 @@ import it.unibo.ai.didattica.competition.tablut.domain.State;
 import it.unibo.ai.didattica.competition.tablut.domain.State.Pawn;
 import it.unibo.ai.didattica.competition.tablut.domain.State.Turn;
 import it.unibo.ai.didattica.competition.tablut.domain.StateTablut;
+import it.unibo.ai.didattica.competition.tablut.domain.Action;
 
 import java.io.BufferedWriter;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.FileAlreadyExistsException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Generates self-play training data for the neural network using bootstrap MCTS.
  *
  * Usage:
- *   java SelfPlayRunner <numGames> <outputPath> [simsPerMove]
+ *   java SelfPlayRunner <numGames> <outputPath> [simsPerMove] [seed]
  *
  * Each JSONL record:
  *   {"state": float[405], "policy": float[2592], "value": float}
@@ -35,27 +44,36 @@ public class SelfPlayRunner {
 
     private static final int MAX_MOVES_PER_GAME = 200;
     private static final int DEFAULT_SIMS       = 200;
+    private static final int SAMPLE_MOVES       = 24; // plies, not full move pairs
 
     public static void main(String[] args) throws IOException {
         if (args.length < 2) {
             System.err.println(
-                "Usage: SelfPlayRunner <numGames> <outputPath> [simsPerMove]");
+                "Usage: SelfPlayRunner <numGames> <outputPath> [simsPerMove] [seed] [model.onnx]");
             System.exit(1);
         }
         int    numGames    = Integer.parseInt(args[0]);
-        String outputPath  = args[1];
         int    simsPerMove = args.length >= 3 ? Integer.parseInt(args[2]) : DEFAULT_SIMS;
+        if (numGames < 1 || simsPerMove < 2)
+            throw new IllegalArgumentException("Need at least 1 game and 2 simulations per move");
+        long seed = args.length >= 4 ? Long.parseLong(args[3]) : new Random().nextLong();
+        // Share one stream across games: resetting it per game would repeat openings.
+        Random random = new Random(seed);
 
-        MCTS mcts = new MCTS(); // bootstrap mode: heuristic evaluation, uniform priors
+        NeuralNet neuralNet = args.length >= 5 ? new NeuralNet(args[4]) : null;
+        MCTS mcts = neuralNet == null ? new MCTS() : new MCTS(neuralNet);
         Gson gson = new Gson();
+        String outputPath = reserveOutputPath(args[1]).toString();
 
         System.out.printf("Generating %d games, %d MCTS sims/move → %s%n",
                 numGames, simsPerMove, outputPath);
+        System.out.printf("Self-play seed: %d; sampling first %d plies with root noise%n",
+                seed, SAMPLE_MOVES);
 
         int totalRecords = 0;
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(outputPath))) {
             for (int game = 1; game <= numGames; game++) {
-                int records = playGame(mcts, simsPerMove, gson, writer);
+                int records = playGame(mcts, simsPerMove, gson, writer, random);
                 totalRecords += records;
                 if (game % 10 == 0 || game == numGames) {
                     System.out.printf("  Game %d/%d  total records: %d%n",
@@ -64,6 +82,26 @@ public class SelfPlayRunner {
             }
         }
         System.out.println("Done. " + totalRecords + " training records written to " + outputPath);
+        if (neuralNet != null) neuralNet.close();
+    }
+
+    /** Reserve a unique, chronologically sortable output name without overwriting runs. */
+    private static Path reserveOutputPath(String requested) throws IOException {
+        Path path = Paths.get(requested);
+        Path directory = path.getParent() == null ? Paths.get("self_play_data") : path.getParent();
+        Files.createDirectories(directory);
+        String timestamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'")
+                .withZone(ZoneOffset.UTC).format(Instant.now());
+        String filename = path.getFileName().toString();
+        for (int suffix = 0; ; suffix++) {
+            Path candidate = directory.resolve(timestamp + "_" + String.format("%06d", suffix)
+                    + "_" + filename);
+            try {
+                return Files.createFile(candidate);
+            } catch (FileAlreadyExistsException ignored) {
+                // Another run used the same timestamp.
+            }
+        }
     }
 
     /**
@@ -71,7 +109,7 @@ public class SelfPlayRunner {
      * Returns the number of records written.
      */
     private static int playGame(MCTS mcts, int simsPerMove,
-                                Gson gson, BufferedWriter writer) throws IOException {
+                                Gson gson, BufferedWriter writer, Random random) throws IOException {
         State state = createInitialState();
 
         // Accumulate (encodedState, policyTarget, turnAtStep) across the game
@@ -85,14 +123,14 @@ public class SelfPlayRunner {
 
             float[] encoded = StateEncoder.encode(state);
 
-            MCTS.SearchResult result = mcts.search(state, Long.MAX_VALUE, simsPerMove);
+            MCTS.SearchResult result = mcts.searchForSelfPlay(state, simsPerMove, random);
             if (result.bestAction == null) break; // no legal moves
 
             stateHistory .add(encoded);
             policyHistory.add(result.policyTarget);
             turnHistory  .add(t);
 
-            state = FastApply.apply(state, result.bestAction);
+            state = FastApply.apply(state, selectAction(state, result, move, random));
         }
 
         // Determine winner after the game ends
@@ -114,6 +152,28 @@ public class SelfPlayRunner {
         }
 
         return stateHistory.size();
+    }
+
+    /**
+     * Temperature 1 in the opening: sample proportional to visit counts.
+     * Later use temperature 0 (most visited). The stored policy stays unchanged.
+     */
+    static Action selectAction(State state, MCTS.SearchResult result, int move,
+                               Random random) throws IOException {
+        if (move >= SAMPLE_MOVES || result.bestAction == null) return result.bestAction;
+        double total = 0;
+        for (float probability : result.policyTarget) total += probability;
+        if (total <= 0) return result.bestAction;
+        double threshold = random.nextDouble() * total;
+        int lastVisited = -1;
+        for (int i = 0; i < result.policyTarget.length; i++) {
+            if (result.policyTarget[i] <= 0) continue;
+            lastVisited = i;
+            threshold -= result.policyTarget[i];
+            if (threshold < 0) return StateEncoder.decodeAction(i, state);
+        }
+        // Floating-point rounding at the end must not select an unvisited move.
+        return StateEncoder.decodeAction(lastVisited, state);
     }
 
     // ── JSONL serialisation ───────────────────────────────────────────────────
