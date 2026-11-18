@@ -1,0 +1,47 @@
+Loading self_play_data/20261117T223403679Z_000000_round2.jsonl ...
+  13,743 training records loaded
+Resuming from epoch 25 with 5 blocks and 64 channels
+The checkpoint's optimizer settings, including learning rate, will be restored.
+
+Training on cuda for 20 additional epochs, batch=256 ...
+
+Epoch 26/45 | Train policy: 3.5028, value: 1.0208 | Validation policy: 3.4690, value: 0.7758
+Epoch 27/45 | Train policy: 3.2241, value: 0.5709 | Validation policy: 3.4111, value: 0.5839
+Epoch 28/45 | Train policy: 3.0622, value: 0.3831 | Validation policy: 3.3977, value: 0.5064
+Epoch 29/45 | Train policy: 2.9357, value: 0.2892 | Validation policy: 3.4085, value: 0.4655
+Epoch 30/45 | Train policy: 2.8261, value: 0.2550 | Validation policy: 3.4297, value: 0.4377
+Epoch 31/45 | Train policy: 2.7228, value: 0.2400 | Validation policy: 3.4633, value: 0.4448
+Epoch 32/45 | Train policy: 2.6437, value: 0.2160 | Validation policy: 3.5226, value: 0.4490
+Epoch 33/45 | Train policy: 2.5569, value: 0.1902 | Validation policy: 3.4973, value: 0.4193
+Epoch 34/45 | Train policy: 2.4746, value: 0.1882 | Validation policy: 3.5243, value: 0.4459
+Epoch 35/45 | Train policy: 2.4334, value: 0.1809 | Validation policy: 3.5609, value: 0.4097
+Epoch 36/45 | Train policy: 2.3823, value: 0.1698 | Validation policy: 3.5731, value: 0.4191
+Epoch 37/45 | Train policy: 2.3358, value: 0.1660 | Validation policy: 3.5880, value: 0.4055
+Epoch 38/45 | Train policy: 2.2999, value: 0.1609 | Validation policy: 3.6033, value: 0.4031
+Epoch 39/45 | Train policy: 2.2723, value: 0.1579 | Validation policy: 3.6018, value: 0.3990
+Epoch 40/45 | Train policy: 2.2276, value: 0.1509 | Validation policy: 3.6201, value: 0.3927
+Epoch 41/45 | Train policy: 2.2025, value: 0.1513 | Validation policy: 3.6240, value: 0.4049
+Epoch 42/45 | Train policy: 2.1823, value: 0.1491 | Validation policy: 3.6165, value: 0.4130
+Epoch 43/45 | Train policy: 2.1628, value: 0.1471 | Validation policy: 3.6619, value: 0.4060
+Epoch 44/45 | Train policy: 2.1450, value: 0.1407 | Validation policy: 3.6367, value: 0.4082
+Epoch 45/45 | Train policy: 2.1224, value: 0.1394 | Validation policy: 3.6714, value: 0.4080
+Latest checkpoint: model_checkpoints/20261117T224418498705Z_000000_round2.latest.pt
+Best checkpoint:   model_checkpoints/20261117T224418498705Z_000000_round2.best.pt
+Exporting best checkpoint from epoch 30 (validation loss: 3.8674)
+
+Exporting to model_checkpoints/20261117T224418498705Z_000000_round2.onnx ...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`... ✅
+[torch.onnx] Run decompositions...
+[torch.onnx] Run decompositions... ✅
+[torch.onnx] Translate the graph into ONNX...
+[torch.onnx] Translate the graph into ONNX... ✅
+[torch.onnx] Optimize the ONNX graph...
+[torch.onnx] Optimize the ONNX graph... ✅
+Saved: model_checkpoints/20261117T224418498705Z_000000_round2.onnx
+ONNX check OK — policy shape (1, 2592), value shape (1, 1)
+
+Done! Run the model-guided player with:
+  java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+    it.unibo.ai.didattica.competition.tablut.player.TablutPlayer \
+    WHITE 60 localhost "model_checkpoints/20261117T224418498705Z_000000_round2.onnx"

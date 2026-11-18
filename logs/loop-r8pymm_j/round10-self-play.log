@@ -1,0 +1,3 @@
+$ java -cp java_player/tablut-player.jar:onnxruntime.jar it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner 1000 loop-r8pymm_j_round10.jsonl 200 1010 model_checkpoints/loop-r8pymm_j/20261118T183449603554Z_000000_round9.onnx
+Generating 1000 games, 200 MCTS sims/move â self_play_data/20261118T184038613Z_000000_loop-r8pymm_j_round10.jsonl
+Self-play seed: 1010; sampling first 24 plies with root noise

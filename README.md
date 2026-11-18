@@ -147,7 +147,8 @@ java -cp java_player/tablut-player.jar \
 Self-play mixes Dirichlet exploration noise into root priors (alpha 0.3,
 25% noise) on every turn. For the first 24 plies it samples moves proportional
 to MCTS visit counts; afterward it plays the most-visited move. Training policies
-remain the full normalized visit-count distributions. Normal `MCTS.search`
+are normalized visit counts over the moves kept by the root tactical
+check (a one-hot target if an immediate win is found). Normal `MCTS.search`
 does not add noise.
 
 An optional fourth argument sets the random seed for reproducible runs:
@@ -286,6 +287,31 @@ Round 3: NN MCTS v2   × 1000 games   → data_v3.jsonl → model_v3.onnx  (stro
 Each round can use the previous model through the fifth self-play argument.
 Improvement is not guaranteed; evaluate each model against previous versions.
 
+#### Automated training loop
+
+From the repo root, with the player JAR built and `onnxruntime.jar` available:
+
+```bash
+.venv/bin/python -u train_loop.py model_checkpoints/INCUMBENT.onnx \
+  --first-round 6 --max-rounds 3
+```
+
+The starting `.onnx` needs its matching `.best.pt` and any `.onnx.data` sidecar.
+Each round generates 1,000 fresh games at 200 simulations per move, trains for
+10 additional epochs, and plays 100 color-balanced games against the current
+best model at 200 simulations per move. A head-to-head win promotes the new
+model; a loss stops the loop. A tie keeps the current model for the next round.
+If unfinished games could change the verdict, the loop stops without promotion.
+Every third completed round also benchmarks the current best model against
+alpha-beta (20 games, 100 ms per move, seed 123).
+The benchmark is informational. Omit `--max-rounds` to run until a stop condition.
+
+The loop keeps the starting model and the two most recent models it promoted.
+It deletes only older promoted models and their checkpoint files created by
+this invocation. Rejected models, existing files, datasets, logs, and reports
+are not deleted. Check `logs/loop-*/incumbent.txt` for the latest promoted model
+in each run, including after interruption.
+
 | Setting | 100 games, 200 sims | 1000 games, 800 sims |
 |---|---|---|
 | Data size | ~5 MB, ~5K records | ~200 MB, ~50K records |
@@ -352,6 +378,12 @@ first recurrence of the same board and side to move as a draw and clears the
 history on capture. Self-play uses the same rule when recording game outcomes.
 This does not change the alpha-beta baseline. Compare models under the same
 search version, and use fresh data if you want repetition-aware training targets.
+
+Before searching, both MCTS modes take a win in one move if available. Otherwise
+they exclude moves that let the opponent win immediately, provided at least one
+move avoids that reply. Repetition draws remain available, and if every move
+allows an immediate loss the search keeps all legal moves. This also applies
+to self-play, so it affects future training targets.
 
 **Terminal 1 — start the server:**
 ```bash

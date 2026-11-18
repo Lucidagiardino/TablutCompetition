@@ -1,6 +1,7 @@
 practice/
 .venv/
 __pycache__/
-checkpoints/
+model_checkpoints/
 runs/
 *.pt
+self_play_data/

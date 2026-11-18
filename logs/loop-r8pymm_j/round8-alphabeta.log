@@ -1,0 +1,23 @@
+$ java -cp java_player/tablut-player.jar:onnxruntime.jar it.unibo.ai.didattica.competition.tablut.player.EvaluationRunner --candidate model_checkpoints/loop-r8pymm_j/20261118T174409720912Z_000000_round8.onnx --opponent alphabeta --games 20 --time-ms 100 --seed 123 --output-dir evaluation_results/loop-r8pymm_j
+Game 1/20: candidate W, loss (black_win)
+Game 2/20: candidate B, win (black_win)
+Game 3/20: candidate W, win (white_win)
+Game 4/20: candidate B, loss (white_win)
+Game 5/20: candidate W, loss (black_win)
+Game 6/20: candidate B, win (black_win)
+Game 7/20: candidate W, loss (black_win)
+Game 8/20: candidate B, win (black_win)
+Game 9/20: candidate W, loss (black_win)
+Game 10/20: candidate B, loss (white_win)
+Game 11/20: candidate W, loss (black_win)
+Game 12/20: candidate B, loss (white_win)
+Game 13/20: candidate W, loss (black_win)
+Game 14/20: candidate B, loss (white_win)
+Game 15/20: candidate W, win (white_win)
+Game 16/20: candidate B, loss (white_win)
+Game 17/20: candidate W, draw (engine_draw)
+Game 18/20: candidate B, win (black_win)
+Game 19/20: candidate W, loss (black_win)
+Game 20/20: candidate B, win (black_win)
+Candidate: 7 wins, 12 losses, 1 draws, 0 unfinished
+Results: evaluation_results/loop-r8pymm_j/20261118T174956751Z_000000_evaluation.jsonl

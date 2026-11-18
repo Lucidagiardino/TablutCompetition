@@ -1,0 +1,55 @@
+Loading self_play_data/20261117T214715067Z_000000_round1.jsonl ...
+  20,319 training records loaded
+
+Training on cuda for 30 additional epochs, batch=256 ...
+
+Epoch 1/30 | Train policy: 4.6843, value: 0.9557 | Validation policy: 4.0739, value: 0.9275
+Epoch 2/30 | Train policy: 3.8375, value: 0.8893 | Validation policy: 3.8684, value: 0.8507
+Epoch 3/30 | Train policy: 3.7103, value: 0.7668 | Validation policy: 3.8243, value: 0.7754
+Epoch 4/30 | Train policy: 3.6556, value: 0.6445 | Validation policy: 3.7971, value: 0.7109
+Epoch 5/30 | Train policy: 3.6065, value: 0.5458 | Validation policy: 3.7718, value: 0.7309
+Epoch 6/30 | Train policy: 3.5789, value: 0.4749 | Validation policy: 3.7448, value: 0.6750
+Epoch 7/30 | Train policy: 3.5481, value: 0.4186 | Validation policy: 3.7158, value: 0.5553
+Epoch 8/30 | Train policy: 3.5239, value: 0.3751 | Validation policy: 3.7179, value: 0.5674
+Epoch 9/30 | Train policy: 3.5094, value: 0.3409 | Validation policy: 3.7084, value: 0.5740
+Epoch 10/30 | Train policy: 3.4943, value: 0.3119 | Validation policy: 3.6906, value: 0.5425
+Epoch 11/30 | Train policy: 3.4852, value: 0.3045 | Validation policy: 3.6852, value: 0.5316
+Epoch 12/30 | Train policy: 3.4733, value: 0.2853 | Validation policy: 3.6852, value: 0.5572
+Epoch 13/30 | Train policy: 3.4687, value: 0.2864 | Validation policy: 3.6921, value: 0.5437
+Epoch 14/30 | Train policy: 3.4565, value: 0.2616 | Validation policy: 3.6766, value: 0.5684
+Epoch 15/30 | Train policy: 3.4491, value: 0.2524 | Validation policy: 3.6770, value: 0.5250
+Epoch 16/30 | Train policy: 3.4348, value: 0.2349 | Validation policy: 3.6613, value: 0.5146
+Epoch 17/30 | Train policy: 3.4285, value: 0.2339 | Validation policy: 3.6650, value: 0.4909
+Epoch 18/30 | Train policy: 3.4194, value: 0.2154 | Validation policy: 3.6597, value: 0.4874
+Epoch 19/30 | Train policy: 3.4104, value: 0.2074 | Validation policy: 3.6640, value: 0.5352
+Epoch 20/30 | Train policy: 3.4156, value: 0.2239 | Validation policy: 3.6554, value: 0.5188
+Epoch 21/30 | Train policy: 3.4126, value: 0.2195 | Validation policy: 3.6535, value: 0.5075
+Epoch 22/30 | Train policy: 3.4036, value: 0.2097 | Validation policy: 3.6498, value: 0.5444
+Epoch 23/30 | Train policy: 3.4032, value: 0.2144 | Validation policy: 3.6559, value: 0.5021
+Epoch 24/30 | Train policy: 3.3935, value: 0.1926 | Validation policy: 3.6436, value: 0.5383
+Epoch 25/30 | Train policy: 3.3895, value: 0.1972 | Validation policy: 3.6442, value: 0.4919
+Epoch 26/30 | Train policy: 3.3832, value: 0.1887 | Validation policy: 3.6434, value: 0.4954
+Epoch 27/30 | Train policy: 3.3827, value: 0.1892 | Validation policy: 3.6395, value: 0.5051
+Epoch 28/30 | Train policy: 3.3831, value: 0.1909 | Validation policy: 3.6425, value: 0.5098
+Epoch 29/30 | Train policy: 3.3850, value: 0.1944 | Validation policy: 3.6442, value: 0.5248
+Epoch 30/30 | Train policy: 3.3774, value: 0.1887 | Validation policy: 3.6447, value: 0.5101
+Latest checkpoint: model_checkpoints/20261117T215603304212Z_000000_round1.latest.pt
+Best checkpoint:   model_checkpoints/20261117T215603304212Z_000000_round1.best.pt
+Exporting best checkpoint from epoch 25 (validation loss: 4.1361)
+
+Exporting to model_checkpoints/20261117T215603304212Z_000000_round1.onnx ...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`... ✅
+[torch.onnx] Run decompositions...
+[torch.onnx] Run decompositions... ✅
+[torch.onnx] Translate the graph into ONNX...
+[torch.onnx] Translate the graph into ONNX... ✅
+[torch.onnx] Optimize the ONNX graph...
+[torch.onnx] Optimize the ONNX graph... ✅
+Saved: model_checkpoints/20261117T215603304212Z_000000_round1.onnx
+ONNX check OK — policy shape (1, 2592), value shape (1, 1)
+
+Done! Run the model-guided player with:
+  java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+    it.unibo.ai.didattica.competition.tablut.player.TablutPlayer \
+    WHITE 60 localhost "model_checkpoints/20261117T215603304212Z_000000_round1.onnx"

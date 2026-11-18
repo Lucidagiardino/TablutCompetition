@@ -1,0 +1,37 @@
+Loading self_play_data/20261117T230050259Z_000000_round3.jsonl ...
+  31,251 training records loaded
+Resuming from epoch 30 with 5 blocks and 64 channels
+The checkpoint's optimizer settings, including learning rate, will be restored.
+
+Training on cuda for 10 additional epochs, batch=256 ...
+
+Epoch 31/40 | Train policy: 3.1162, value: 0.8051 | Validation policy: 3.0551, value: 0.6617
+Epoch 32/40 | Train policy: 2.9380, value: 0.5532 | Validation policy: 3.0784, value: 0.5919
+Epoch 33/40 | Train policy: 2.8537, value: 0.4167 | Validation policy: 3.0683, value: 0.5379
+Epoch 34/40 | Train policy: 2.7933, value: 0.3559 | Validation policy: 3.0717, value: 0.5065
+Epoch 35/40 | Train policy: 2.7427, value: 0.3094 | Validation policy: 3.0615, value: 0.4699
+Epoch 36/40 | Train policy: 2.6917, value: 0.2814 | Validation policy: 3.0749, value: 0.5135
+Epoch 37/40 | Train policy: 2.6423, value: 0.2518 | Validation policy: 3.0675, value: 0.4538
+Epoch 38/40 | Train policy: 2.6003, value: 0.2511 | Validation policy: 3.1057, value: 0.4414
+Epoch 39/40 | Train policy: 2.5651, value: 0.2309 | Validation policy: 3.0858, value: 0.4406
+Epoch 40/40 | Train policy: 2.5318, value: 0.2162 | Validation policy: 3.0911, value: 0.4393
+Latest checkpoint: model_checkpoints/20261117T232517475901Z_000000_round3.latest.pt
+Best checkpoint:   model_checkpoints/20261117T232517475901Z_000000_round3.best.pt
+Exporting best checkpoint from epoch 37 (validation loss: 3.5214)
+
+Exporting to model_checkpoints/20261117T232517475901Z_000000_round3.onnx ...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`... ✅
+[torch.onnx] Run decompositions...
+[torch.onnx] Run decompositions... ✅
+[torch.onnx] Translate the graph into ONNX...
+[torch.onnx] Translate the graph into ONNX... ✅
+[torch.onnx] Optimize the ONNX graph...
+[torch.onnx] Optimize the ONNX graph... ✅
+Saved: model_checkpoints/20261117T232517475901Z_000000_round3.onnx
+ONNX check OK — policy shape (1, 2592), value shape (1, 1)
+
+Done! Run the model-guided player with:
+  java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+    it.unibo.ai.didattica.competition.tablut.player.TablutPlayer \
+    WHITE 60 localhost "model_checkpoints/20261117T232517475901Z_000000_round3.onnx"

@@ -1,0 +1,40 @@
+$ /home/pietro/Development/Tablut_Project/.venv/bin/python -u train.py --data self_play_data/20261118T202144241Z_000000_loop-lxbl2ta7_round11.jsonl --resume model_checkpoints/loop-lxbl2ta7/20261118T201601459540Z_000000_round10.best.pt --output model_checkpoints/loop-lxbl2ta7/round11.onnx --device cuda --epochs 10 --batch 256
+Loading self_play_data/20261118T202144241Z_000000_loop-lxbl2ta7_round11.jsonl ...
+  54,450 training records loaded
+Resuming from epoch 80 with 5 blocks and 64 channels
+The checkpoint's optimizer settings, including learning rate, will be restored.
+
+Training on cuda for 10 additional epochs, batch=256 ...
+
+Epoch 81/90 | Train policy: 2.2152, value: 0.3566 | Validation policy: 2.1852, value: 0.3091
+Epoch 82/90 | Train policy: 2.1084, value: 0.2444 | Validation policy: 2.1976, value: 0.2636
+Epoch 83/90 | Train policy: 2.0601, value: 0.1850 | Validation policy: 2.2101, value: 0.2467
+Epoch 84/90 | Train policy: 2.0210, value: 0.1480 | Validation policy: 2.2080, value: 0.2471
+Epoch 85/90 | Train policy: 1.9892, value: 0.1271 | Validation policy: 2.2102, value: 0.2237
+Epoch 86/90 | Train policy: 1.9619, value: 0.1137 | Validation policy: 2.2273, value: 0.2168
+Epoch 87/90 | Train policy: 1.9373, value: 0.1004 | Validation policy: 2.2429, value: 0.2098
+Epoch 88/90 | Train policy: 1.9238, value: 0.0986 | Validation policy: 2.2549, value: 0.2120
+Epoch 89/90 | Train policy: 1.9086, value: 0.0917 | Validation policy: 2.2543, value: 0.2141
+Epoch 90/90 | Train policy: 1.8893, value: 0.0883 | Validation policy: 2.2694, value: 0.2061
+Latest checkpoint: model_checkpoints/loop-lxbl2ta7/20261118T210419830807Z_000000_round11.latest.pt
+Best checkpoint:   model_checkpoints/loop-lxbl2ta7/20261118T210419830807Z_000000_round11.best.pt
+Exporting best checkpoint from epoch 85 (validation loss: 2.4339)
+
+Exporting to model_checkpoints/loop-lxbl2ta7/20261118T210419830807Z_000000_round11.onnx ...
+/home/pietro/Development/Tablut_Project/train.py:52: UserWarning: # 'dynamic_axes' is not recommended when dynamo=True, and may lead to 'torch._dynamo.exc.UserError: Constraints violated.' Supply the 'dynamic_shapes' argument instead if export is unsuccessful.
+  torch.onnx.export(
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`...
+[torch.onnx] Obtain model graph for `TablutNet([...]` with `torch.export.export(..., strict=False)`... ✅
+[torch.onnx] Run decompositions...
+[torch.onnx] Run decompositions... ✅
+[torch.onnx] Translate the graph into ONNX...
+[torch.onnx] Translate the graph into ONNX... ✅
+[torch.onnx] Optimize the ONNX graph...
+[torch.onnx] Optimize the ONNX graph... ✅
+Saved: model_checkpoints/loop-lxbl2ta7/20261118T210419830807Z_000000_round11.onnx
+ONNX check OK — policy shape (1, 2592), value shape (1, 1)
+
+Done! Run the model-guided player with:
+  java -cp "java_player/tablut-player.jar:onnxruntime.jar" \
+    it.unibo.ai.didattica.competition.tablut.player.TablutPlayer \
+    WHITE 60 localhost "model_checkpoints/loop-lxbl2ta7/20261118T210419830807Z_000000_round11.onnx"
