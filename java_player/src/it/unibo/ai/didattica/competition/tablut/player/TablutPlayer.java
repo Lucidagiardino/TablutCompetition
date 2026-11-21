@@ -17,13 +17,22 @@ public class TablutPlayer extends TablutClient {
 
     private final Game rules;
     private final AlphaBeta search;
+    private final MCTS neuralSearch;
+    private final long neuralTimeMs;
 
     public TablutPlayer(String role, String name, int timeout, String serverIp)
+            throws UnknownHostException, IOException {
+        this(role, name, timeout, serverIp, null);
+    }
+
+    public TablutPlayer(String role, String name, int timeout, String serverIp, String modelPath)
             throws UnknownHostException, IOException {
         super(role, name, timeout, serverIp);
         // rules is kept only for the final per-move validation before write()
         this.rules  = new GameAshtonTablut(99, 0, "logs", "white", "black");
         this.search = new AlphaBeta(Math.max(1, timeout - 5));
+        this.neuralSearch = modelPath == null ? null : new MCTS(new NeuralNet(modelPath));
+        this.neuralTimeMs = Math.max(1, timeout - 5) * 1000L;
     }
 
     @Override
@@ -35,6 +44,8 @@ public class TablutPlayer extends TablutClient {
             System.exit(1);
         }
 
+        RepetitionHistory history = RepetitionHistory.EMPTY;
+        boolean initialState = true;
         while (true) {
             try {
                 read();
@@ -51,9 +62,14 @@ public class TablutPlayer extends TablutClient {
                 System.exit(0);
             }
 
+            // Both sides receive the initial board, then every accepted position.
+            if (neuralSearch != null && !initialState) history = history.afterMove(state);
+            initialState = false;
+
             if (t == getPlayer()) {
                 System.out.println("My turn (" + t + "), searching...");
-                Action action = search.bestMove(state, getPlayer());
+                Action action = neuralSearch == null ? search.bestMove(state, getPlayer())
+                        : neuralSearch.search(state, neuralTimeMs, Integer.MAX_VALUE, history).bestAction;
 
                 if (action == null) {
                     System.err.println("No legal moves found — no action to send!");
@@ -105,7 +121,7 @@ public class TablutPlayer extends TablutClient {
 
     public static void main(String[] args) {
         if (args.length < 3) {
-            System.err.println("Usage: TablutPlayer <WHITE|BLACK> <timeout_seconds> <server_ip>");
+            System.err.println("Usage: TablutPlayer <WHITE|BLACK> <timeout_seconds> <server_ip> [model.onnx]");
             System.exit(1);
         }
 
@@ -114,7 +130,8 @@ public class TablutPlayer extends TablutClient {
         String ip      = args[2];
 
         try {
-            new TablutPlayer(role, PLAYER_NAME, timeout, ip).run();
+            new TablutPlayer(role, PLAYER_NAME, timeout, ip,
+                    args.length >= 4 ? args[3] : null).run();
         } catch (Exception e) {
             System.err.println("Error: " + e.getMessage());
             System.exit(1);

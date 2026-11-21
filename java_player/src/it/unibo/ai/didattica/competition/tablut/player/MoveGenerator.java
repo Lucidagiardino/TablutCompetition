@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 
 public class MoveGenerator {
+    private static final int[][] DIRECTIONS = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
     // All 16 citadel cells (black camps) — stored as "row*9+col" for fast lookup
     private static final Set<Integer> CITADELS = new HashSet<>();
@@ -34,21 +35,15 @@ public class MoveGenerator {
     }
 
     public static boolean isCitadel(int row, int col) {
-        return CITADELS.contains(row * 9 + col);
+        return FastApply.inBounds(row, col) && CITADELS.contains(row * 9 + col);
     }
 
     public static boolean isEscape(int row, int col) {
-        // Escape tiles: border cells that are NOT citadels and NOT corners
-        if (row != 0 && row != 8 && col != 0 && col != 8) return false;
-        if ((row == 0 || row == 8) && (col == 0 || col == 8)) return false; // corners
-        return !isCitadel(row, col);
+        // The engine declares victory on any reachable border cell.
+        return FastApply.inBounds(row, col) && FastApply.isBorder(row, col) && !isCitadel(row, col);
     }
 
-    /**
-     * Generates all geometrically plausible moves for the current player.
-     * Some returned moves may still be invalid (e.g., camp re-entry); those are
-     * filtered via try/catch on checkMove in AlphaBeta.
-     */
+    /** Generates all legal rook moves for the current player under the Ashton referee rules. */
     public static List<Action> generateMoves(State state) {
         List<Action> moves = new ArrayList<>();
         Pawn[][] board = state.getBoard();
@@ -63,28 +58,22 @@ public class MoveGenerator {
                 String from = state.getBox(r, c);
 
                 // Slide in 4 directions: up, down, left, right
-                int[][] dirs = {{-1,0},{1,0},{0,-1},{0,1}};
-                for (int[] dir : dirs) {
+                for (int[] dir : DIRECTIONS) {
                     for (int dist = 1; dist < 9; dist++) {
                         int nr = r + dir[0] * dist;
                         int nc = c + dir[1] * dist;
 
                         if (nr < 0 || nr >= 9 || nc < 0 || nc >= 9) break;
 
-                        Pawn target = board[nr][nc];
-
-                        // Can't land on a non-empty cell (throne counts as blocked unless passing)
-                        if (target != Pawn.EMPTY && target != Pawn.THRONE) break;
-
-                        // Can't pass through or land on throne
-                        if (nr == 4 && nc == 4) break;
+                        // The empty throne is marked THRONE, so it also blocks movement.
+                        if (board[nr][nc] != Pawn.EMPTY) break;
 
                         // Can't pass through or land in a citadel unless we started in one
                         boolean destIsCitadel = isCitadel(nr, nc);
                         if (destIsCitadel && !startInCitadel) break;
 
-                        // Can't land in a citadel even if we started in one (once you leave you can't re-enter)
-                        // The engine enforces this via exception; we still generate and let checkMove filter
+                        // The engine permits citadel-to-citadel moves only within five squares.
+                        if (destIsCitadel && dist > 5) continue;
 
                         try {
                             moves.add(new Action(from, state.getBox(nr, nc), turn));

@@ -6,15 +6,15 @@ import it.unibo.ai.didattica.competition.tablut.domain.State.Pawn;
 import it.unibo.ai.didattica.competition.tablut.domain.State.Turn;
 
 /**
- * Applies a Tablut move to a cloned state with zero file I/O.
- * Used exclusively inside the alpha-beta search tree.
- * Final moves sent to the server are separately validated by GameAshtonTablut.
+ * Applies a generated legal Ashton Tablut move to a cloned state without I/O.
+ * Repetition is tracked separately from the board transition.
  */
 public class FastApply {
+    private static final int[][] DIRECTIONS = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
     /**
      * Returns a new state representing the board after the given action is applied.
-     * Assumes the action is geometrically legal (produced by MoveGenerator).
+     * Assumes the action is legal (produced by MoveGenerator).
      */
     public static State apply(State state, Action action) {
         State next = state.clone();
@@ -29,19 +29,18 @@ public class FastApply {
         board[fr][fc] = (fr == 4 && fc == 4) ? Pawn.THRONE : Pawn.EMPTY;
         board[tr][tc] = mover;
 
-        // White wins immediately when king reaches any escape cell
-        if (mover == Pawn.KING && MoveGenerator.isEscape(tr, tc)) {
-            next.setTurn(Turn.WHITEWIN);
-            return next;
-        }
-
         Turn movingTurn = state.getTurn();
 
         if (movingTurn == Turn.WHITE) {
             captureByWhite(board, tr, tc);
+            // The referee removes captured soldiers even on the winning move.
+            if (mover == Pawn.KING && isBorder(tr, tc)) {
+                next.setTurn(Turn.WHITEWIN);
+                return next;
+            }
         } else {
             captureByBlack(board, tr, tc);
-            if (isKingCaptured(board)) {
+            if (capturesKing(board, tr, tc)) {
                 next.setTurn(Turn.BLACKWIN);
                 return next;
             }
@@ -54,8 +53,7 @@ public class FastApply {
     // ── Capture logic ─────────────────────────────────────────────────────────
 
     private static void captureByWhite(Pawn[][] board, int tr, int tc) {
-        int[][] dirs = {{-1,0},{1,0},{0,-1},{0,1}};
-        for (int[] d : dirs) {
+        for (int[] d : DIRECTIONS) {
             int mr = tr + d[0], mc = tc + d[1]; // candidate captured piece
             int ar = tr + d[0]*2, ac = tc + d[1]*2; // anvil position
             if (!inBounds(mr, mc) || board[mr][mc] != Pawn.BLACK) continue;
@@ -64,9 +62,7 @@ public class FastApply {
     }
 
     private static void captureByBlack(Pawn[][] board, int tr, int tc) {
-        // Capture adjacent white soldiers (not king — king is handled via isKingCaptured)
-        int[][] dirs = {{-1,0},{1,0},{0,-1},{0,1}};
-        for (int[] d : dirs) {
+        for (int[] d : DIRECTIONS) {
             int mr = tr + d[0], mc = tc + d[1];
             int ar = tr + d[0]*2, ac = tc + d[1]*2;
             if (!inBounds(mr, mc) || board[mr][mc] != Pawn.WHITE) continue;
@@ -76,36 +72,30 @@ public class FastApply {
 
     // ── King capture check ────────────────────────────────────────────────────
 
-    static boolean isKingCaptured(Pawn[][] board) {
-        int[] king = findKing(board);
-        if (king == null) return true;
-
-        int kr = king[0], kc = king[1];
-
-        // On throne: needs all 4 sides to be black
-        if (kr == 4 && kc == 4) {
-            return board[3][4] == Pawn.BLACK && board[5][4] == Pawn.BLACK
-                && board[4][3] == Pawn.BLACK && board[4][5] == Pawn.BLACK;
-        }
-
-        // Adjacent to throne: needs the 3 non-throne sides to be black
-        if (isAdjacentToThrone(kr, kc)) {
-            int surrounded = 0;
-            int[][] dirs = {{-1,0},{1,0},{0,-1},{0,1}};
-            for (int[] d : dirs) {
-                int nr = kr + d[0], nc = kc + d[1];
-                if (nr == 4 && nc == 4) continue; // skip the throne
-                if (inBounds(nr, nc) && board[nr][nc] == Pawn.BLACK) surrounded++;
+    private static boolean capturesKing(Pawn[][] board, int tr, int tc) {
+        // Only the moved Black pawn can make the capture. A king can move
+        // between enemies on White's turn without being captured immediately.
+        for (int[] d : DIRECTIONS) {
+            int kr = tr + d[0], kc = tc + d[1];
+            int ar = kr + d[0], ac = kc + d[1];
+            if (!inBounds(ar, ac) || board[kr][kc] != Pawn.KING) continue;
+            boolean byThrone = Math.abs(kr - 4) + Math.abs(kc - 4) == 1;
+            if ((kr == 4 && kc == 4) || byThrone) {
+                boolean surrounded = true;
+                for (int[] neighbor : DIRECTIONS) {
+                    int r = kr + neighbor[0], c = kc + neighbor[1];
+                    if (byThrone && r == 4 && c == 4) continue;
+                    if (board[r][c] != Pawn.BLACK) {
+                        surrounded = false;
+                        break;
+                    }
+                }
+                if (surrounded) return true;
+            } else if (board[ar][ac] == Pawn.BLACK || MoveGenerator.isCitadel(ar, ac)) {
+                return true;
             }
-            return surrounded == 3;
         }
-
-        // Elsewhere: standard custodian — opposite pair of (black or citadel)
-        boolean horizontal = isBlackOrCitadel(board, kr, kc - 1)
-                          && isBlackOrCitadel(board, kr, kc + 1);
-        boolean vertical   = isBlackOrCitadel(board, kr - 1, kc)
-                          && isBlackOrCitadel(board, kr + 1, kc);
-        return horizontal || vertical;
+        return false;
     }
 
     // ── Anvil predicates ──────────────────────────────────────────────────────
@@ -123,14 +113,8 @@ public class FastApply {
     private static boolean isBlackAnvil(Pawn[][] board, int r, int c) {
         if (!inBounds(r, c)) return false;
         Pawn p = board[r][c];
-        // King on throne counts as an anvil (engine treats e5 as a special anvil position)
-        if (r == 4 && c == 4 && p == Pawn.KING) return true;
-        return p == Pawn.BLACK || p == Pawn.THRONE || MoveGenerator.isCitadel(r, c);
-    }
-
-    private static boolean isBlackOrCitadel(Pawn[][] board, int r, int c) {
-        if (!inBounds(r, c)) return false;
-        return board[r][c] == Pawn.BLACK || MoveGenerator.isCitadel(r, c);
+        return (r == 4 && c == 4) || p == Pawn.BLACK || p == Pawn.THRONE
+                || MoveGenerator.isCitadel(r, c);
     }
 
     // ── Utilities ─────────────────────────────────────────────────────────────
@@ -142,9 +126,8 @@ public class FastApply {
         return null;
     }
 
-    private static boolean isAdjacentToThrone(int r, int c) {
-        return (r == 3 && c == 4) || (r == 5 && c == 4)
-            || (r == 4 && c == 3) || (r == 4 && c == 5);
+    static boolean isBorder(int r, int c) {
+        return r == 0 || r == 8 || c == 0 || c == 8;
     }
 
     static boolean inBounds(int r, int c) {

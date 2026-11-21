@@ -2,8 +2,10 @@ package it.unibo.ai.didattica.competition.tablut.player;
 
 import it.unibo.ai.didattica.competition.tablut.domain.Action;
 import it.unibo.ai.didattica.competition.tablut.domain.State;
+import it.unibo.ai.didattica.competition.tablut.domain.State.Pawn;
 import it.unibo.ai.didattica.competition.tablut.domain.State.Turn;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -33,22 +35,91 @@ public class MCTS {
      * Run MCTS from {@code root} until either {@code timeLimitMs} elapses OR
      * {@code maxSimulations} complete, whichever comes first.
      *
-     * For AlphaZeroPlayer (time-based): pass Integer.MAX_VALUE for maxSimulations.
-     * For SelfPlayRunner (count-based): pass Long.MAX_VALUE for timeLimitMs.
+     * For TablutPlayer (time-based): pass Integer.MAX_VALUE for maxSimulations.
      */
     public SearchResult search(State root, long timeLimitMs, int maxSimulations) {
-        MCTSNode rootNode = new MCTSNode(root, null, null, 1.0);
-        long deadline = System.currentTimeMillis() + timeLimitMs;
-        int  sims     = 0;
+        return search(root, timeLimitMs, maxSimulations, RepetitionHistory.EMPTY);
+    }
 
-        while (sims < maxSimulations && System.currentTimeMillis() < deadline) {
-            MCTSNode leaf  = select(rootNode);
-            double   value = expandAndEvaluate(leaf);
-            backup(leaf, value);
-            sims++;
+    SearchResult search(State root, long timeLimitMs, int maxSimulations, RepetitionHistory history) {
+        Turn turn = root.getTurn();
+        if (turn != Turn.WHITE && turn != Turn.BLACK)
+            return new SearchResult(null, new float[StateEncoder.NUM_ACTIONS]);
+        MCTSNode rootNode = new MCTSNode(root, null, null, 1.0);
+        rootNode.setRootHistory(history);
+        long deadline = timeLimitMs == Long.MAX_VALUE
+                ? Long.MAX_VALUE : System.currentTimeMillis() + timeLimitMs;
+
+        Action win = prepareRoot(rootNode);
+        if (win != null) {
+            float[] policy = new float[StateEncoder.NUM_ACTIONS];
+            policy[StateEncoder.encodeAction(win)] = 1.0f;
+            return new SearchResult(win, policy);
+        }
+
+        // The tactical pass counts against the budget. If it uses up the budget,
+        // buildResult still has the filtered root moves to choose from.
+        if (!rootNode.children.isEmpty() && maxSimulations > 0
+                && System.currentTimeMillis() < deadline) {
+            double value = evaluateExpanded(rootNode);
+            backup(rootNode, value);
+
+            for (int sims = 1; sims < maxSimulations && System.currentTimeMillis() < deadline; sims++) {
+                MCTSNode leaf = select(rootNode);
+                backup(leaf, expandAndEvaluate(leaf));
+            }
         }
 
         return buildResult(rootNode);
+    }
+
+    /** Return an immediate win, or populate the root with tactically admissible moves. */
+    private static Action prepareRoot(MCTSNode root) {
+        List<MCTSNode> all = new ArrayList<>();
+        for (Action move : MoveGenerator.generateMoves(root.state)) {
+            State next = FastApply.apply(root.state, move);
+            if (isWin(next)) return move;
+            all.add(new MCTSNode(next, move, root, 0.0));
+        }
+
+        List<MCTSNode> safe = new ArrayList<>();
+        for (MCTSNode child : all) {
+            // A repetition ends the game before the opponent can reply.
+            if (child.isRepetitionDraw() || !hasImmediateWin(child.state))
+                safe.add(child);
+        }
+        // Don't discard all moves in a position with no way to stop the threat.
+        for (MCTSNode child : safe.isEmpty() ? all : safe)
+            root.children.put(StateEncoder.encodeAction(child.actionFromParent), child);
+        return null;
+    }
+
+    private static boolean hasImmediateWin(State state) {
+        Pawn[][] board = state.getBoard();
+        if (state.getTurn() == Turn.WHITE) {
+            for (Action reply : MoveGenerator.generateMoves(state)) {
+                if (board[reply.getRowFrom()][reply.getColumnFrom()] == Pawn.KING
+                        && FastApply.isBorder(reply.getRowTo(), reply.getColumnTo()))
+                    return true;
+            }
+            return false;
+        }
+
+        // Only a Black pawn that lands next to the king can capture it.
+        int[] king = FastApply.findKing(board);
+        if (king == null) return false;
+        for (Action reply : MoveGenerator.generateMoves(state)) {
+            if (Math.abs(reply.getRowTo() - king[0])
+                    + Math.abs(reply.getColumnTo() - king[1]) != 1)
+                continue;
+            if (isWin(FastApply.apply(state, reply))) return true;
+        }
+        return false;
+    }
+
+    private static boolean isWin(State state) {
+        Turn turn = state.getTurn();
+        return turn == Turn.WHITEWIN || turn == Turn.BLACKWIN;
     }
 
     // ── Selection ─────────────────────────────────────────────────────────────
@@ -89,52 +160,39 @@ public class MCTS {
 
         // Terminal: player who would move next has lost
         if (t == Turn.WHITEWIN || t == Turn.BLACKWIN) return -1.0;
-        if (t == Turn.DRAW) return 0.0;
+        // The referee is authoritative at the root (e.g. a server with custom draw rules).
+        if (t == Turn.DRAW || (node.parent != null && node.isRepetitionDraw())) return 0.0;
 
         List<Action> moves = MoveGenerator.generateMoves(node.state);
-        if (moves.isEmpty()) { node.expanded = true; return 0.0; }
+        // No move is a forfeit in evaluation, not a draw.
+        if (moves.isEmpty()) { node.expanded = true; return -1.0; }
 
-        if (nn != null) {
-            return expandWithNN(node, moves);
-        } else {
-            return expandBootstrap(node, moves);
+        for (Action move : moves) {
+            State child = FastApply.apply(node.state, move);
+            node.children.put(StateEncoder.encodeAction(move), new MCTSNode(child, move, node, 0.0));
         }
+        return evaluateExpanded(node);
     }
 
-    private double expandBootstrap(MCTSNode node, List<Action> moves) {
-        double uniformPrior = 1.0 / moves.size();
-        for (Action a : moves) {
-            State child     = FastApply.apply(node.state, a);
-            int   actionIdx = StateEncoder.encodeAction(a);
-            node.children.put(actionIdx, new MCTSNode(child, a, node, uniformPrior));
-        }
+    private double evaluateExpanded(MCTSNode node) {
         node.expanded = true;
+        int moveCount = node.children.size();
+        if (nn != null) {
+            NeuralNet.NNOutput out = nn.predict(StateEncoder.encode(node.state));
+            // At the root, normalize over the moves that survived the tactical check.
+            double sum = 0.0;
+            for (int index : node.children.keySet()) sum += out.policy[index];
+            for (Map.Entry<Integer, MCTSNode> entry : node.children.entrySet())
+                entry.getValue().prior = sum > 0 ? out.policy[entry.getKey()] / sum : 1.0 / moveCount;
+            return out.value;
+        }
 
+        double uniformPrior = 1.0 / moveCount;
+        for (MCTSNode child : node.children.values()) child.prior = uniformPrior;
         // Heuristic value from the perspective of the current player
         int raw = Heuristic.evaluate(node.state, node.state.getTurn());
-        return Math.max(-1.0, Math.min(1.0, (double) raw / Heuristic.WIN_SCORE));
-    }
-
-    private double expandWithNN(MCTSNode node, List<Action> moves) {
-        float[]              tensor = StateEncoder.encode(node.state);
-        NeuralNet.NNOutput   out    = nn.predict(tensor);
-
-        // Renormalise policy over legal moves only
-        int[]  indices = new int[moves.size()];
-        double sum     = 0;
-        for (int i = 0; i < moves.size(); i++) {
-            indices[i] = StateEncoder.encodeAction(moves.get(i));
-            sum += out.policy[indices[i]];
-        }
-        for (int i = 0; i < moves.size(); i++) {
-            double prior = sum > 0 ? out.policy[indices[i]] / sum : 1.0 / moves.size();
-            State  child = FastApply.apply(node.state, moves.get(i));
-            node.children.put(indices[i], new MCTSNode(child, moves.get(i), node, prior));
-        }
-        node.expanded = true;
-
-        // NN value is from the current player's perspective (tanh output)
-        return out.value;
+        // Reserve +/-1 for terminal results, while retaining a useful positional signal.
+        return Math.tanh(raw / 500.0);
     }
 
     // ── Backup ────────────────────────────────────────────────────────────────
@@ -173,12 +231,6 @@ public class MCTS {
                 maxVisits = child.visitCount;
                 best      = child.actionFromParent;
             }
-        }
-
-        // Fallback when tree was never expanded (shouldn't happen in practice)
-        if (best == null) {
-            List<Action> moves = MoveGenerator.generateMoves(root.state);
-            if (!moves.isEmpty()) best = moves.get(0);
         }
 
         return new SearchResult(best, policy);

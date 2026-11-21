@@ -11,18 +11,32 @@ class MCTSNode {
     final State state;
     final Action actionFromParent;
     final MCTSNode parent;
-    final double prior;  // P(s,a) — prior probability assigned at creation
+    double prior;  // P(s,a); root-child priors may receive self-play exploration noise
 
     final Map<Integer, MCTSNode> children = new HashMap<>();
     int    visitCount = 0;      // N
     double totalValue = 0.0;    // W — accumulated from THIS node's player perspective
     boolean expanded  = false;
+    private RepetitionHistory history;
 
     MCTSNode(State state, Action actionFromParent, MCTSNode parent, double prior) {
         this.state            = state;
         this.actionFromParent = actionFromParent;
         this.parent           = parent;
         this.prior            = prior;
+        if (parent == null) this.history = RepetitionHistory.EMPTY;
+    }
+
+    void setRootHistory(RepetitionHistory history) {
+        if (parent != null) throw new IllegalStateException("Only the root gets the played history");
+        this.history = history;
+    }
+
+    boolean isRepetitionDraw() {
+        // Parents are evaluated before a child can be selected. Don't build histories
+        // for all generated children: most may never be visited.
+        if (history == null) history = parent.history.afterMove(state);
+        return history.isDraw();
     }
 
     /** Average value from THIS node's current-player perspective. */

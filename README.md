@@ -1,295 +1,48 @@
-# TablutCompetition
+# DeepBoard — Tablut competition player
 
-An AlphaZero-style AI for the Ashton Tablut board game, built for a university competition where two agents play each other over a socket connection.
+DeepBoard plays Ashton Tablut using Monte Carlo tree search guided by the
+bundled Round 21 ONNX model. It runs in Java without Python, a GPU, or training
+data.
 
----
+## Setup on Linux
 
-## How the codebase works
-
-### The game
-
-Tablut is a 9×9 asymmetric board game. White has a **king** (starts at center) and 8 soldiers; black has 16 soldiers arranged around 4 corner citadels. Win conditions are completely different for each side:
-
-- **White wins** by moving the king to any border cell
-- **Black wins** by surrounding the king on all 4 sides (or 3 sides + throne/citadel)
-
-Pieces capture by custodian: move a piece so an opponent is sandwiched between it and another friendly piece.
-
-### Two players, one brain
-
-The NN doesn't have separate "white mode" and "black mode". It always answers one question: **"how likely am I to win from here, whoever I am right now?"** The board encoding includes a **turn flag plane** (all 1.0 = white's turn, all 0.0 = black's turn) so the network automatically learns the asymmetric win conditions from data, not from hardcoded rules.
-
-### The pipeline
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  Java side (you)                   │  Python side (teammate)     │
-│                                    │                             │
-│  SelfPlayRunner                    │  train.py                   │
-│    └─ MCTS search both sides       │    └─ TablutDataset         │
-│    └─ FastApply (zero I/O moves)   │    └─ TablutNet (ResNet)    │
-│    └─ write JSONL records          │    └─ trainer.py            │
-│            │                       │            │                │
-│            └──── self_play.jsonl ──┘            └── model.onnx  │
-│                                                       │          │
-│  AlphaZeroPlayer ◄────────────────────────────────────┘         │
-│    └─ MCTS + NeuralNet.java (ONNX Runtime)                       │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### Key files
-
-| File | What it does |
-|---|---|
-| `java_player/src/.../player/TablutPlayer.java` | Current competition player — iterative-deepening alpha-beta search |
-| `java_player/src/.../player/AlphaBeta.java` | Alpha-beta implementation with move ordering |
-| `java_player/src/.../player/Heuristic.java` | Hand-tuned position evaluator (king distance, open routes, soldier counts) |
-| `java_player/src/.../player/FastApply.java` | Zero-I/O state cloner — applies a move without file logging (critical for MCTS speed) |
-| `java_player/src/.../player/MoveGenerator.java` | Generates all legal moves for a given state |
-| `java_player/src/.../player/StateEncoder.java` | Converts board state → `float[405]` tensor; converts move → action index [0, 2591] |
-| `java_player/src/.../player/MCTS.java` | Monte Carlo Tree Search — works in bootstrap mode (no NN) and NN-guided mode |
-| `java_player/src/.../player/MCTSNode.java` | MCTS tree node (visit count, total value, prior probability, children) |
-| `java_player/src/.../player/SelfPlayRunner.java` | Generates training data: plays N games, writes one JSONL record per board position |
-| `java_player/src/.../player/NeuralNet.java` | ONNX Runtime wrapper — loads `model.onnx`, runs inference from Java |
-| `neural_network/model.py` | PyTorch ResNet: policy head (2592 move logits) + value head (position score) |
-| `training/trainer.py` | Training loop: soft cross-entropy policy loss + MSE value loss, Adam, cosine LR |
-| `train.py` | CLI entry point — load data, train, export ONNX, sanity check |
-
-### How MCTS search works
-
-Each move in the actual game, MCTS runs hundreds of simulations within the time budget:
-
-1. **Select** — walk down the tree picking the child with the best UCB score (balances exploitation vs. exploration)
-2. **Expand** — at an unvisited node, ask the NN for a value estimate and policy priors for all legal moves
-3. **Backup** — propagate the value back up the tree, flipping sign at each level (opponent's perspective)
-4. **Repeat** until time runs out, then play the most-visited move
-
-There is no fixed depth limit. MCTS naturally goes deeper on promising lines (high visit counts → UCB keeps selecting them → tree deepens) and shallower on bad ones. With 200 sims, the best lines reach ~6–10 moves deep; with 800 sims, deeper still.
-
-### Board encoding (5 planes × 9×9 = 405 floats)
-
-| Plane | Contents |
-|---|---|
-| 0 | White soldiers (1.0 = occupied) |
-| 1 | Black soldiers |
-| 2 | King position |
-| 3 | Turn flag — broadcast 1.0 (white's turn) or 0.0 (black's turn) across all 81 cells |
-| 4 | Static citadel positions (never changes) |
-
-### Action encoding (2592 slots)
-
-Every possible move: `from_cell × 32 + direction × 8 + (distance − 1)`
-where direction ∈ {0=up, 1=down, 2=left, 3=right} and distance ∈ [1..8].
-Most slots are illegal for any given position; MCTS only uses legal ones.
-
----
-
-## Training Guide
-
-**You do not need to write any code.** Everything is already implemented — follow the steps below.
-
----
-
-## Prerequisites
-
-| Tool | Version | Why |
-|---|---|---|
-| Java JDK | 11+ | Builds and runs the game engine |
-| Python | 3.12+ | Runs training |
-| NVIDIA GPU | — | Strongly recommended for training (CUDA) |
-
----
-
-## Step 1 — Build the Java player
+Install JDK 17 and `curl`. From the repository root, run:
 
 ```bash
-cd java_player/
-bash build.sh
+git submodule update --init --recursive
+bash java_player/build.sh
+curl --fail --location --output onnxruntime.jar \
+  https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.20.0/onnxruntime-1.20.0.jar
 ```
 
-This produces `java_player/tablut-player.jar`. Only needed once (or after any Java code change).
+For a VM that can run offline, leave `onnxruntime.jar` and the built
+`java_player/tablut-player.jar` in place before exporting the image.
 
----
-
-## Step 2 — Generate training data
-
-Run the self-play engine to produce a JSONL file. The third argument is the number of MCTS simulations per move — more sims = richer policy signal but slower generation.
+## Run the player
 
 ```bash
-# Fast bootstrap (good starting point, ~0.5 s/move)
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
-  100 self_play_data.jsonl 200
-
-# Better quality (richer policy distribution, ~2 s/move)
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
-  100 self_play_data.jsonl 800
-
-# Quick test (noisy policy, fastest — use to verify pipeline works end-to-end)
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
-  10 self_play_data.jsonl 50
+./runmyplayer.sh WHITE 60 localhost
 ```
 
-**What it generates:** `self_play_data.jsonl` — one JSON line per board position from each game.
+The arguments are the assigned side (`WHITE` or `BLACK`), the server's per-move
+timeout in seconds, and the competition server's hostname or IP address. Use
+`localhost` only if the server is running on the same machine.
 
-Each line looks like:
-```json
-{
-  "state":  [0.0, 0.0, ..., 1.0],   // float[405] — 5-plane board encoding
-  "policy": [0.0, ..., 0.42, 0.18], // float[2592] — MCTS visit-count distribution
-  "value":  1.0                      // +1 = side-to-move won, -1 = lost, 0 = draw
-}
-```
+No optional arguments are needed for the submitted player. An optional fourth
+argument, the path to a different `.onnx` file, overrides the bundled model.
+Keep any ONNX external-data file next to its model without renaming it.
 
-Typical output: `100 games × ~50 moves = ~5,000 records ≈ 5 MB`.
+## Test locally
 
----
-
-## Step 3 — Set up Python
+Start the Ashton server in one terminal:
 
 ```bash
-# Install GPU PyTorch for NVIDIA 4060 (CUDA 12.x)
-pip install torch --index-url https://download.pytorch.org/whl/cu121
-
-# Install all other dependencies
-pip install -e .
+java -jar java_engine/TablutCompetition/Tablut/Executables/Server.jar -t 60
 ```
 
----
+Start DeepBoard in a second terminal with the command above. Then run the
+random opponent in a third terminal:
 
-## Step 4 — Train the model
-
-```bash
-python train.py \
-  --data    self_play_data.jsonl \
-  --output  model.onnx \
-  --device  cuda \
-  --epochs  50 \
-  --batch   256
-```
-
-This trains the network, exports `model.onnx`, and runs a quick sanity check on the ONNX file. The script prints per-epoch loss and ends with the exact Java command to use the model.
-
-### Training options
-
-| Flag | Default | Description |
-|---|---|---|
-| `--data` | required | Path to the JSONL file from Step 2 |
-| `--output` | required | Where to write `model.onnx` |
-| `--device` | `cpu` | `cuda` for GPU, `cpu` as fallback |
-| `--epochs` | `50` | Training passes over the full dataset |
-| `--batch` | `256` | Batch size (256 is fine for 4060's 8 GB VRAM) |
-| `--lr` | `1e-3` | Learning rate (Adam) |
-| `--blocks` | `5` | Residual blocks in the network (more = larger model) |
-| `--channels` | `128` | CNN channel width (more = larger model) |
-
----
-
-## What you get
-
-`model.onnx` — the trained model, ready to load in the Java player.
-
-Pass it to the AlphaZero player at game time:
-```bash
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.AlphaZeroPlayer \
-  WHITE 60 localhost model.onnx
-```
-
----
-
-## Scaling up for overnight / multi-day training
-
-The model gets significantly stronger with more data and more sims. Recommended progression:
-
-### Quick first run (~30 min on 4060)
-```bash
-# Generate
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
-  100 data_v1.jsonl 200
-# Train
-python train.py --data data_v1.jsonl --output model_v1.onnx --device cuda \
-  --epochs 50 --batch 256 --blocks 5 --channels 128
-```
-
-### Overnight run (~8–12 hours on 4060)
-```bash
-# Generate — 1,000 games, 800 sims/move gives much richer policy distributions
-java -cp java_player/tablut-player.jar \
-  it.unibo.ai.didattica.competition.tablut.player.SelfPlayRunner \
-  1000 data_v2.jsonl 800
-# Train — larger model, more epochs
-python train.py --data data_v2.jsonl --output model_v2.onnx --device cuda \
-  --epochs 150 --batch 512 --blocks 10 --channels 256
-```
-
-### Multi-day iterative training
-
-Once you have `model_v1.onnx`, use it in the Java MCTS for round 2 self-play. The NN now guides exploration (better policy priors + better value estimates) → higher quality games → better training data for round 3.
-
-```
-Round 1: heuristic MCTS × 100 games  → data_v1.jsonl → model_v1.onnx  (bootstrap)
-Round 2: NN MCTS v1   × 500 games    → data_v2.jsonl → model_v2.onnx  (much better)
-Round 3: NN MCTS v2   × 1000 games   → data_v3.jsonl → model_v3.onnx  (strong)
-```
-
-Each round produces stronger games and a stronger model. This is the core AlphaZero loop.
-
-| Setting | 100 games, 200 sims | 1000 games, 800 sims |
-|---|---|---|
-| Data size | ~5 MB, ~5K records | ~200 MB, ~50K records |
-| Generation time | ~2 min | ~8 hours |
-| Training time (4060) | ~5 min | ~1–2 hours |
-| Model quality | Weak first model | Significantly stronger |
-
----
-
-## Testing against the competition engine right now
-
-The alpha-beta player (`TablutPlayer`) is fully functional and can play against the competition server today — no model needed.
-
-**Terminal 1 — start the server:**
-```bash
-java -jar java_engine/TablutCompetition/Tablut/Executables/Server.jar
-```
-
-**Terminal 2 — run your player as White:**
-```bash
-bash runmyplayer.sh WHITE 60 localhost
-```
-
-**Terminal 3 — run an opponent as Black (Random player for testing):**
 ```bash
 java -jar java_engine/TablutCompetition/Tablut/Executables/RandomPlayer.jar BLACK 60 localhost
 ```
-
-A game window should appear. Your player searches with iterative-deepening alpha-beta; the random player makes random legal moves.
-
-To play your player against itself:
-```bash
-bash runmyplayer.sh WHITE 60 localhost   # Terminal 2
-bash runmyplayer.sh BLACK 60 localhost   # Terminal 3
-```
-
----
-
-## Neural network architecture
-
-```
-Input: float[405]  →  reshape [5, 9, 9]  (5 board planes)
-  │
-  ├─ Stem: Conv(5→128, 3×3) → BN → ReLU
-  │
-  ├─ N × ResBlock(128): Conv → BN → ReLU → Conv → BN → skip + ReLU
-  │
-  ├─ Policy head: Conv(128→2, 1×1) → BN → flatten → Linear(162→2592) → logits
-  │
-  └─ Value head:  Conv(128→1, 1×1) → BN → flatten → Linear(81→64) → Linear(64→1) → tanh
-```
-
-**Loss:** `softmax_cross_entropy(policy_logits, mcts_visit_distribution)` + `mse(value_pred, game_outcome)`
-
-Default: 5 residual blocks × 128 channels = ~3M parameters. Overnight: 10 blocks × 256 channels = ~25M parameters.

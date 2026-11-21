@@ -1,6 +1,6 @@
-practice/
-.venv/
-__pycache__/
+/onnxruntime.jar
+/logs/
+/garbage/
 checkpoints/
 runs/
 *.pt

@@ -19,6 +19,12 @@ public class AlphaBeta {
         this.timeLimitMs = timeLimitSeconds * 1000L;
     }
 
+    /** Millisecond budget for evaluation against other search algorithms. */
+    public AlphaBeta(long timeLimitMs) {
+        if (timeLimitMs < 1) throw new IllegalArgumentException("Time budget must be positive");
+        this.timeLimitMs = timeLimitMs;
+    }
+
     /**
      * Returns the best action found within the time limit using iterative deepening.
      * Always returns a non-null action if any move exists.
@@ -65,6 +71,8 @@ public class AlphaBeta {
         }
 
         List<Action> moves = MoveGenerator.generateMoves(state);
+        if (moves.isEmpty())
+            return new SearchResult(null, t == myTurn ? Heuristic.LOSE_SCORE : Heuristic.WIN_SCORE);
         orderMoves(moves, state, myTurn);
 
         Action bestAction = null;
